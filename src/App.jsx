@@ -262,6 +262,12 @@ async function updateClaim(id, updates, eventText) {
   }
 }
 
+const visibleClaims = claims.filter((c) => {
+  if (filter === "All") return true;
+  if (filter === "Open") return c.status !== "Resolved";
+  return c.status === filter;
+});
+
 
   return (
     <div className="app-shell">
