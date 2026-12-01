@@ -1,7 +1,8 @@
 
 import { useMemo, useState, useEffect } from "react";
 import "./App.css";
-
+const API_URL =
+  "https://edwjiegjb1.execute-api.ap-southeast-2.amazonaws.com/prod/claims";
 const initialClaims = [
   {
     id: "CLM-1001",
@@ -124,16 +125,30 @@ const money = (n) =>
   }).format(n);
 
 function App() {
-  const [claims, setClaims] = useState(loadClaims);
+ const [claims, setClaims] = useState([]);
+const [loading, setLoading] = useState(true);
 
 useEffect(() => {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(claims));
-  } catch (error) {
-    console.error("Could not save claims:", error);
-    alert("Storage is full. Please reduce the size of uploaded evidence.");
+  async function fetchClaims() {
+    try {
+      const response = await fetch(API_URL);
+
+      if (!response.ok) {
+        throw new Error("Failed to fetch claims");
+      }
+
+      const data = await response.json();
+      setClaims(data.claims || []);
+    } catch (error) {
+      console.error("Error loading claims:", error);
+      alert("Could not connect to the RetailRecover server.");
+    } finally {
+      setLoading(false);
+    }
   }
-}, [claims]);
+
+  fetchClaims();
+}, []);
   const [page, setPage] = useState("Dashboard");
   const [selectedId, setSelectedId] = useState("CLM-1001");
   const [showForm, setShowForm] = useState(false);
@@ -155,57 +170,98 @@ useEffect(() => {
     };
   }, [claims]);
 
-  function addClaim(form) {
-    const id = generateClaimId(claims);
-    const newClaim = {
-      ...form,
-      id,
-      status: "Awaiting supplier",
-      recovered: 0,
-      date: new Date().toISOString().slice(0, 10),
-      events: [
-        {
-          date: new Date().toLocaleDateString("en-IN", {
-            day: "2-digit",
-            month: "short"
-          }),
-          text: "Claim created",
-          status: "current"
-        }
-      ]
-    };
-    setClaims((prev) => [newClaim, ...prev]);
-    setSelectedId(id);
+async function addClaim(form) {
+  const id = generateClaimId(claims);
+
+  const newClaim = {
+    ...form,
+    id,
+    status: "Awaiting supplier",
+    recovered: 0,
+    date: new Date().toISOString().slice(0, 10),
+    events: [
+      {
+        date: new Date().toLocaleDateString("en-IN", {
+          day: "2-digit",
+          month: "short"
+        }),
+        text: "Claim created",
+        status: "current"
+      }
+    ]
+  };
+
+  try {
+    const response = await fetch(API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(newClaim)
+    });
+
+    if (!response.ok) {
+      throw new Error("Failed to create claim");
+    }
+
+    const data = await response.json();
+    const savedClaim = data.claim || newClaim;
+
+    setClaims((prev) => [savedClaim, ...prev]);
+    setSelectedId(savedClaim.id);
     setShowForm(false);
     setPage("Claim details");
+  } catch (error) {
+    console.error("Create claim error:", error);
+    alert("Could not save the claim. Please try again.");
   }
+}
 
-  function updateClaim(id, updates, eventText) {
+async function updateClaim(id, updates, eventText) {
+  const existingClaim = claims.find((c) => c.id === id);
+
+  if (!existingClaim) return;
+
+  const event = {
+    date: new Date().toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short"
+    }),
+    text: eventText,
+    status: "current"
+  };
+
+  const updatedClaim = {
+    ...existingClaim,
+    ...updates,
+    events: [...(existingClaim.events || []), event]
+  };
+
+  try {
+    const response = await fetch(API_URL, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(updatedClaim)
+    });
+
+    if (!response.ok) {
+      throw new Error("Failed to update claim");
+    }
+
+    const data = await response.json();
+    const savedClaim = data.claim || updatedClaim;
+
     setClaims((prev) =>
-      prev.map((c) => {
-        if (c.id !== id) return c;
-        const event = {
-          date: new Date().toLocaleDateString("en-IN", {
-            day: "2-digit",
-            month: "short"
-          }),
-          text: eventText,
-          status: "current"
-        };
-        return {
-          ...c,
-          ...updates,
-          events: [...c.events, event]
-        };
-      })
+      prev.map((c) => c.id === id ? savedClaim : c)
     );
+  } catch (error) {
+    console.error("Update claim error:", error);
+    alert("Could not update the claim. Please try again.");
   }
+}
 
-  const visibleClaims = claims.filter((c) => {
-    if (filter === "All") return true;
-    if (filter === "Open") return c.status !== "Resolved";
-    return c.status === filter;
-  });
 
   return (
     <div className="app-shell">
